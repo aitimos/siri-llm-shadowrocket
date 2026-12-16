@@ -13,9 +13,9 @@ const HOOKS = [
 	{ name: "web", pattern: PATTERNS.web, body: 262144, timeout: 70 },
 ];
 
-const scriptUrl = scriptBase => name => {
+const scriptUrl = (scriptBase, version) => name => {
 	const file = `SiriLLM.${name}.js`;
-	return scriptBase ? `${scriptBase.replace(/\/+$/, "")}/${file}` : file;
+	return scriptBase ? `${scriptBase.replace(/\/+$/, "")}/${file}?v=${encodeURIComponent(version)}` : file;
 };
 
 /** 图标地址：脚本前缀以 /dist 结尾时替换为同仓库 docs/icon.png */
@@ -28,7 +28,7 @@ const iconUrl = scriptBase => (/\/dist\/*$/.test(scriptBase) ? `${scriptBase.rep
  * @returns {string}
  */
 export function renderShadowrocket({ version, date, scriptBase = "" }) {
-	const at = scriptUrl(scriptBase);
+	const at = scriptUrl(scriptBase, version);
 	const icon = iconUrl(scriptBase);
 	const argument = ARGUMENTS.map(({ name }) => `${name}="{{{${name}}}}"`).join("&");
 	const defaults = ARGUMENTS.map(({ name, value }) => `${name}:"${value || UNSET_ARG}"`).join(",");

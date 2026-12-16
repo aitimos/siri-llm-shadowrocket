@@ -74,7 +74,7 @@ test("[Script] 与 [MITM]：四条规则与打包入口、拦截正则、超时�
 		assert.ok(bundled.has(`SiriLLM.${name}.js`));
 		assert.ok(line.startsWith(`SiriLLM.${name} = type=http-request, pattern=${PATTERNS[name]}, `));
 		assert.ok(!PATTERNS[name].includes(","));
-		assert.ok(line.includes(`script-path=${BASE}/SiriLLM.${name}.js, argument=`));
+		assert.ok(line.includes(`script-path=${BASE}/SiriLLM.${name}.js?v=1.2.3, argument=`));
 		const template = line.split(", argument=")[1];
 		if (name === "image") assert.equal(template, 'LogLevel="{{{LogLevel}}}"');
 		else assert.deepEqual(parseArgument(template.replace(/\{\{\{([A-Za-z0-9_]+)\}\}\}/g, (_, k) => sample[k])), sample);
@@ -100,7 +100,7 @@ test("scriptBase：省略时为相对路径且无图标；以 /dist/ 结尾无�
 	assert.ok(local.includes("script-path=SiriLLM.request.js,"));
 	assert.ok(!local.includes("#!icon"));
 	const slash = renderShadowrocket({ version: "1", date: "d", scriptBase: `${BASE}/` });
-	assert.ok(slash.includes(`${BASE}/SiriLLM.request.js`) && !slash.includes("dist//"));
+	assert.ok(slash.includes(`${BASE}/SiriLLM.request.js?v=1`) && !slash.includes("dist//"));
 	assert.ok(slash.includes(`#!icon = ${ICON}`));
 });
 

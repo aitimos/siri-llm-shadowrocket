@@ -82,13 +82,18 @@ async function api(request, action) {
 export async function run() {
 	let target = { kind: "missing" };
 	try {
-		setLogLevel(loadArgs().LogLevel);
+		const args = loadArgs();
+		setLogLevel(args.LogLevel);
 		const request = globalThis.$request ?? {};
 		target = route(request.url ?? "");
 		log.debug(`设置面板请求：${request.method} ${target.kind}`);
 		if (target.kind === "entry") return complete(entry());
 		if (target.kind === "page") return complete(panel(target.token));
-		if (target.kind === "api") return complete(await api(request, target.action));
+		if (target.kind === "api") {
+			const out = await api(request, target.action);
+			log.info(`设置面板 API ${target.action} -> HTTP ${out.response?.status} · ${String(out.response?.body ?? "").length} 字节 · 请求体 ${String(request.body ?? "").length} 字节 · LogLevel=${args.LogLevel || "(空)"}`);
+			return complete(out);
+		}
 		complete(respond(404, { "Content-Type": "text/plain; charset=utf-8" }, "Not Found"));
 	} catch (error) {
 		log.error(reasonOf(error));

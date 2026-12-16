@@ -239,6 +239,7 @@ export async function run() {
 
 		const continueUrl = cfg.site || FALLBACK_SITE;
 		const body = buildBody({ mode, feature, contentKey, outcome, messages, continueUrl, session });
+		log.info(`返回 SSE ${body.length} 字节 · LogLevel=${args.LogLevel || "(空)"}`);
 		finish({ response: { status: 200, headers: SSE_HEADERS, body } });
 	} catch (error) {
 		log.error(reasonOf(error));

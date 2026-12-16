@@ -109,10 +109,15 @@ export function client(boot) {
 				headers: { "Content-Type": "application/json", "X-Siri-Token": boot.token },
 				body: JSON.stringify(body || {}),
 			});
-			const data = await response.json().catch(() => ({ ok: false, error: "返回的内容看不懂。" }));
+			const data = await response.json().catch(() => ({ ok: false, error: "返回的内容看不懂。（HTTP " + response.status + "）" }));
 			if (response.status === 401) {
 				expire();
-				return { ok: false, error: data.error || "链接已过期。" };
+				return { ok: false, error: data?.error || "链接已过期。" };
+			}
+			if (!data || typeof data !== "object" || (!data.ok && !data.error)) {
+				const ct = response.headers?.get?.("content-type") || "-";
+				const cl = response.headers?.get?.("content-length") || "-";
+				return { ok: false, error: "加载失败（HTTP " + response.status + " · ct=" + ct + " · cl=" + cl + "）：" + JSON.stringify(data).slice(0, 160) };
 			}
 			return data;
 		} catch {

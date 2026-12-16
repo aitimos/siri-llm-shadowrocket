@@ -1,6 +1,6 @@
 {
 	"name": "siri-llm-shadowrocket",
-	"version": "1.6.2",
+	"version": "1.6.3",
 	"private": true,
 	"description": "Shadowrocket 模块：把国行 Siri（千问接口）的问答、画图、写作工具和视觉智能改用你自己的大模型",
 	"type": "module",
