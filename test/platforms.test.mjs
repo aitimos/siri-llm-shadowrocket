@@ -72,7 +72,8 @@ test("[Script] 与 [MITM]：四条规则与打包入口、拦截正则、超时�
 	for (const [index, line] of scripts.entries()) {
 		const name = HOOKS[index];
 		assert.ok(bundled.has(`SiriLLM.${name}.js`));
-		assert.ok(line.startsWith(`SiriLLM.${name} = type=http-request, pattern=${PATTERNS[name]}, `));
+		const expectedType = name === "image" ? "http-response" : "http-request";
+		assert.ok(line.startsWith(`SiriLLM.${name} = type=${expectedType}, pattern=${PATTERNS[name]}, `));
 		assert.ok(!PATTERNS[name].includes(","));
 		assert.ok(line.includes(`script-path=${BASE}/SiriLLM.${name}.js?v=1.2.3, argument=`));
 		const template = line.split(", argument=")[1];
@@ -82,7 +83,7 @@ test("[Script] 与 [MITM]：四条规则与打包入口、拦截正则、超时�
 	assert.ok(Number(/timeout=(\d+)/.exec(find("SiriLLM.request = "))[1]) > resolveConfig({ GrokKey: "k", Timeout: "9999" }).timeout);
 	assert.ok(find("SiriLLM.request = ").includes("requires-body=1"));
 	assert.ok(find("SiriLLM.web = ").includes("requires-body=1"));
-	assert.ok(find("SiriLLM.image = ").includes("binary-body-mode=1") && !find("SiriLLM.image = ").includes("requires-body"));
+	assert.ok(find("SiriLLM.image = ").includes("requires-body=1") && find("SiriLLM.image = ").includes("max-size=10485760") && find("SiriLLM.image = ").includes("binary-body-mode=1"));
 	assert.deepEqual(section("[MITM]"), [`hostname = %APPEND% ${SIRI_HOST}, ${OAUTH_HOST}, ${IMAGE_HOST}`]);
 
 	assert.ok(new RegExp(PATTERNS.request).test(`https://${SIRI_HOST}/v1/sessions/responses`));

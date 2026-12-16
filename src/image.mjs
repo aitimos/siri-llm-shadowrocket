@@ -173,7 +173,7 @@ export function inspectImage(b64) {
 
 /**
  * 把图片存进本地存储，并给出让 Siri 来取的地址。
- * 这个地址在千问图片所在的主机名下，会被模块里的图片脚本拦下并直接返回存好的图片，不会真的访问外网。
+ * 这个地址在千问图片所在的主机名下（随机 32 位十六进制路径，不含提示词或凭据），模块里的 http-response 图片脚本会把响应替换为存好的本地图片。
  * @param {string} b64 标准 base64 图片内容
  * @returns {{url:string,width:number,height:number}} 本地图片地址和图片尺寸
  * @throws {UpstreamError} 图片太大或格式不支持时

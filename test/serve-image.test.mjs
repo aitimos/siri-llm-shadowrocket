@@ -13,7 +13,8 @@ async function fetchImage(url) {
 	setInput({ url, argument: argString({ LogLevel: "WARN" }) });
 	await run();
 	assert.equal(surge.done.length, 1, "$done 必须恰好调用一次");
-	return surge.done[0].response;
+	assert.equal(surge.done[0].response, undefined, "http-response 脚本应直接返回顶层 { status, headers, body }");
+	return surge.done[0];
 }
 
 test("取回之前存好的图片：状态 200、格式正确、内容一字节不差、带缓存头", async () => {
@@ -23,6 +24,7 @@ test("取回之前存好的图片：状态 200、格式正确、内容一字节�
 		const response = await fetchImage(url);
 		assert.equal(response.status, 200);
 		assert.equal(response.headers["Content-Type"], bytes[0] === 0x89 ? "image/png" : "image/jpeg");
+		assert.equal(response.headers["Content-Length"], String(bytes.length));
 		assert.match(response.headers["Cache-Control"], /max-age/);
 		assert.ok(ArrayBuffer.isView(response.body), "响应体要是字节");
 		assert.deepEqual([...response.body], [...bytes]);
@@ -42,6 +44,7 @@ test("没有这张图（或地址不对）：返回 404，而不是报错", asyn
 	for (const url of [`https://${IMAGE_HOST}${IMAGE_PATH}${"0".repeat(32)}.png`, `https://${IMAGE_HOST}${IMAGE_PATH}不是id.png`, `https://${IMAGE_HOST}/`]) {
 		const response = await fetchImage(url);
 		assert.equal(response.status, 404, url);
+		assert.equal(response.headers["Content-Length"], "9");
 		assert.ok(ArrayBuffer.isView(response.body));
 		assert.equal(String.fromCharCode(...response.body), "Not Found");
 	}

@@ -413,9 +413,10 @@ test("画图：模型调用工具 → 请求画图接口 → 图片存本地 →
 	surge.done.length = 0;
 	setInput({ url, argument: argString({ LogLevel: "WARN" }) });
 	serveImage();
-	const served = surge.done[0].response;
+	const served = surge.done[0];
 	assert.equal(served.status, 200);
 	assert.equal(served.headers["Content-Type"], "image/png");
+	assert.equal(served.headers["Content-Length"], String(png.length));
 	assert.deepEqual([...served.body], [...png]);
 	assert.equal(surge.blocked.length, 0);
 });

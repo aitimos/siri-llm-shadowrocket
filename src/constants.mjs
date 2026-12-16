@@ -24,7 +24,7 @@ export const UNSET_ARG = "-";
 const escapeHost = host => host.replaceAll(".", String.raw`\.`);
 const escapePath = path => path.replaceAll("/", String.raw`\/`);
 
-/** http-request 脚本的 pattern（Surge 用逗号分隔参数，所以里面不能出现逗号） */
+/** 脚本的 pattern（用逗号分隔参数，所以里面不能出现逗号） */
 export const PATTERNS = {
 	/** 第一次提问发往 /v1/sessions/responses，追问发往 /v1/sessions/<会话号>/responses */
 	request: String.raw`^https:\/\/${escapeHost(SIRI_HOST)}\/v1\/sessions\/(?:[\w-]+\/)?responses(?:\?.*)?$`,

@@ -83,10 +83,10 @@ if (imageEvent) {
 	const info = events.map(event => event["session.response.choices[].items[].message.content[].added"]?.content?.image_generator_image).find(Boolean);
 	console.log(`\n图片：${url}\n尺寸：${info?.width} x ${info?.height}`);
 	const served = await runBundle("SiriLLM.image.js", { $request: { url, method: "GET", headers: {} } });
-	const bytes = Buffer.from(served.response.body);
-	const file = join(tmpdir(), `siri-llm-e2e-${Date.now()}.${served.response.headers["Content-Type"] === "image/jpeg" ? "jpg" : served.response.headers["Content-Type"] === "image/webp" ? "webp" : "png"}`);
+	const bytes = Buffer.from(served.body);
+	const file = join(tmpdir(), `siri-llm-e2e-${Date.now()}.${served.headers["Content-Type"] === "image/jpeg" ? "jpg" : served.headers["Content-Type"] === "image/webp" ? "webp" : "png"}`);
 	writeFileSync(file, bytes);
-	console.log(`本地图片脚本返回：状态 ${served.response.status}，${served.response.headers["Content-Type"]}，${bytes.length} 字节\n已存到：${file}`);
+	console.log(`本地图片脚本返回：状态 ${served.status}，${served.headers["Content-Type"]}，${bytes.length} 字节\n已存到：${file}`);
 }
 
 const account = await runBundle("SiriLLM.account.js", { $request: { url: "https://oauth2-open.qianwen.com/gateway/oauth2/me", method: "GET", headers: {} } });

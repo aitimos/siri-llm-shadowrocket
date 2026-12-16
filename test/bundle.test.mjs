@@ -114,11 +114,13 @@ test("画图（打包后）：请求脚本生成图片并存本地，图片脚�
 	const url = frames.find(f => f.event.endsWith("images[].added")).data["session.response.choices[].items[].image_generator_call.images[].added"].image.url;
 	assert.ok(url.startsWith(`https://${IMAGE_HOST}${IMAGE_PATH}`));
 
-	const served = await runBundle("SiriLLM.image.js", { surge, url, argument: argString({ LogLevel: "WARN" }) });
-	assert.equal(served.response.status, 200);
-	assert.equal(served.response.headers["Content-Type"], "image/png");
-	assert.equal(Object.prototype.toString.call(served.response.body), "[object Uint8Array]");
-	assert.deepEqual([...served.response.body], [...png]);
+	const served = await runBundle("SiriLLM.image.js", { surge, url, method: "GET", argument: argString({ LogLevel: "WARN" }) });
+	assert.equal(served.response, undefined);
+	assert.equal(served.status, 200);
+	assert.equal(served.headers["Content-Type"], "image/png");
+	assert.equal(served.headers["Content-Length"], String(png.length));
+	assert.equal(Object.prototype.toString.call(served.body), "[object Uint8Array]");
+	assert.deepEqual([...served.body], [...png]);
 });
 
 test("画图（打包后）：超过 3 MB 的大图分块存下（每块不超过 4MB），图片脚本再原样取回", async t => {
@@ -137,9 +139,9 @@ test("画图（打包后）：超过 3 MB 的大图分块存下（每块不超�
 	const url = frames.find(f => f.event.endsWith("images[].added")).data["session.response.choices[].items[].image_generator_call.images[].added"].image.url;
 	assert.equal([...surge.store.keys()].filter(key => key.startsWith("SiriLLMImage_")).length, 4);
 
-	const served = await runBundle("SiriLLM.image.js", { surge, url, argument: argString({ LogLevel: "WARN" }) });
-	assert.equal(served.response.status, 200);
-	assert.ok(Buffer.from(served.response.body).equals(Buffer.from(png)));
+	const served = await runBundle("SiriLLM.image.js", { surge, url, method: "GET", argument: argString({ LogLevel: "WARN" }) });
+	assert.equal(served.status, 200);
+	assert.ok(Buffer.from(served.body).equals(Buffer.from(png)));
 });
 
 test("账号信息脚本（打包后）：账号名换成模型名和余额，id 沿用 JWT 里的值", async t => {
