@@ -2,7 +2,7 @@ import { ARGUMENTS } from "./arguments.mjs";
 import { IMAGE_HOST, OAUTH_HOST, PATTERNS, SIRI_HOST, UNSET_ARG } from "./constants.mjs";
 
 const NAME = "Siri 大模型";
-const HOMEPAGE = "https://github.com/d4rw1nz/siri-llm-shadowrocket";
+const HOMEPAGE = "https://github.com/aitimos/siri-llm-shadowrocket";
 const HOSTS = [SIRI_HOST, OAUTH_HOST, IMAGE_HOST];
 
 /** 四个拦截点：body 为请求体上限（字节），binary 为二进制响应，timeout 单位秒，logOnly 只传日志等级 */

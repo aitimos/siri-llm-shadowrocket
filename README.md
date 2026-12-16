@@ -14,7 +14,7 @@ Shadowrocket 独立模块：把国行 Apple Intelligence（千问接口）的 Si
 2. 进入 `配置 → 模块 → 右上角 +`，导入：
 
 ```text
-https://raw.githubusercontent.com/d4rw1nz/siri-llm-shadowrocket/main/Siri.LLM.srmodule
+https://raw.githubusercontent.com/aitimos/siri-llm-shadowrocket/main/Siri.LLM.srmodule
 ```
 
 3. 勾选启用模块，建议重连一次首页开关。
@@ -48,7 +48,7 @@ https://raw.githubusercontent.com/d4rw1nz/siri-llm-shadowrocket/main/Siri.LLM.sr
 ```bash
 npm ci
 npm test
-SCRIPT_BASE=https://raw.githubusercontent.com/d4rw1nz/siri-llm-shadowrocket/main/dist npm run build
+SCRIPT_BASE=https://raw.githubusercontent.com/aitimos/siri-llm-shadowrocket/main/dist npm run build
 ```
 
 ## License
