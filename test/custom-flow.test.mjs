@@ -4,7 +4,7 @@ import { setInput, surge } from "./surge-global.mjs";
 import { bytesToBase64 } from "../src/bytes.mjs";
 import { run } from "../src/main.mjs";
 import { noVisionText } from "../src/vision.mjs";
-import { AGENTS, argString, fakePng, joinDeltas, parseFrames, reply, siriBody, startFakeProvider, startUpstream, visionBody } from "./helpers.mjs";
+import { AGENTS, argString, fakePng, followSeeOther, joinDeltas, parseFrames, reply, siriBody, startFakeProvider, startUpstream, visionBody } from "./helpers.mjs";
 
 /**
  * 自定义服务商的端到端测试：从 Siri 的请求进来，到发给假上游的请求、再到包成 Siri 事件的回答。
@@ -33,7 +33,13 @@ async function trigger({ args, headers, body = ask() }) {
 	await run();
 	assert.equal(surge.done.length, 1, "$done 必须恰好调用一次");
 	assert.deepEqual(surge.blocked, [], "测试不能访问外网");
-	const out = surge.done[0];
+	const out = await followSeeOther(surge.done[0], async location => {
+		surge.done.length = 0;
+		globalThis.$request = { url: location, method: "GET", headers: {} };
+		await run();
+		assert.equal(surge.done.length, 1, "$done 必须恰好调用一次");
+		return surge.done[0];
+	});
 	if (!out.response) return { out };
 	const frames = parseFrames(out.response.body);
 	return { out, frames, ...joinDeltas(frames) };

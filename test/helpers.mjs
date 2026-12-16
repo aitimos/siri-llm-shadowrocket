@@ -214,3 +214,6 @@ export const visionBody = (content, extra = {}) => ({
 	stream: true,
 	...extra,
 });
+
+/** 响应是 303 See Other 时，按 RFC 9110 用 GET 跟随一次 Location（不带请求体） */
+export const followSeeOther = async (out, get) => (out?.response?.status === 303 ? get(out.response.headers.Location) : out);

@@ -6,7 +6,7 @@ import { build } from "esbuild";
 import { bundleOptions } from "../bundle-options.mjs";
 import { bytesToBase64 } from "../src/bytes.mjs";
 import { ENTRY_PATH, OAUTH_HOST, PANEL_PATH, SIRI_HOST, UNSET_ARG } from "../src/constants.mjs";
-import { argString, fakePng, joinDeltas, parseFrames, reply, siriBody, startFakeProvider, startUpstream } from "./helpers.mjs";
+import { argString, fakePng, followSeeOther, joinDeltas, parseFrames, reply, siriBody, startFakeProvider, startUpstream } from "./helpers.mjs";
 import { createShadowrocket } from "./platform-env.mjs";
 
 const { outputFiles } = await build({ ...bundleOptions, write: false, logLevel: "silent" });
@@ -18,12 +18,22 @@ const openaiReply = content => ({ choices: [{ message: { content } }] });
 const toolCall = args => ({ choices: [{ message: { content: null, tool_calls: [{ type: "function", function: { name: "generate_image", arguments: JSON.stringify(args) } }] } }] });
 const relaySettings = up => ({ Provider: "relay", RelayURL: `${up.url}/v1`, RelayModel: "m", RelayKey: "k" });
 
-function run(env, file, { argument, body, url = SIRI_URL, headers = {}, method = "POST" } = {}) {
-	env.done.length = 0;
-	const sandbox = { ...env.globals, console: { log() {} }, $argument: argument, $request: { url, method, headers, body } };
-	vm.createContext(sandbox);
-	vm.runInContext(code[file], sandbox, { filename: file });
-	return env.waitDone();
+/** 模拟 Shadowrocket 执行（含 POST 非空请求体提前返回时把 response.body 替换成请求体的真实行为），并跟随 303 -> GET */
+async function run(env, file, { argument, body, url = SIRI_URL, headers = {}, method = "POST" } = {}) {
+	const once = async req => {
+		env.done.length = 0;
+		const sandbox = { ...env.globals, console: { log() {} }, $argument: argument, $request: req };
+		vm.createContext(sandbox);
+		vm.runInContext(code[file], sandbox, { filename: file });
+		const out = await env.waitDone();
+		if (req.method === "POST" && req.body && out.response) out.response.body = String(req.body);
+		return out;
+	};
+	const first = await once({ url, method, headers, body });
+	return followSeeOther(first, location => {
+		const site = Object.entries(headers).find(([k]) => k.toLowerCase() === "sec-fetch-site")?.[1];
+		return once({ url: location, method: "GET", headers: site ? { "sec-fetch-site": site } : {} });
+	});
 }
 
 test("Shadowrocket：模块参数（含 UNSET_ARG / 双引号 / 无引号 / 未替换占位符）与 Policy 生效，放行返回 {}", async t => {
@@ -91,4 +101,16 @@ test("Shadowrocket：画图超过 5 张时旧图键被写成空串", async t => 
 	const keys = [...sr.store.keys()].filter(key => key.startsWith("SiriLLMImage_"));
 	assert.equal(keys.length, 7);
 	assert.equal(keys.filter(key => sr.store.get(key) !== "").length, 5);
+});
+
+test("Shadowrocket：POST 经 303 -> GET 交付且不遗留多余暂存键；失效 _r 返回 404 不放行给千问", async t => {
+	const up = await startUpstream((_, res) => reply(res, openaiReply("ok")));
+	t.after(() => up.close());
+	const sr = createShadowrocket();
+	const argument = argString(relaySettings(up));
+	for (let i = 0; i < 3; i++) await run(sr, "SiriLLM.request.js", { body: ask, argument });
+	assert.deepEqual([...sr.store.keys()].filter(k => k.includes("Repl")), ["SiriLLMReplies"]);
+	assert.equal(sr.store.get("SiriLLMReplies"), "");
+	const stale = await run(sr, "SiriLLM.request.js", { url: `${SIRI_URL}?_r=${"a".repeat(32)}`, method: "GET", argument });
+	assert.equal(stale.response.status, 404);
 });

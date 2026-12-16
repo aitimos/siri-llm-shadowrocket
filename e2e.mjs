@@ -61,7 +61,8 @@ const DELTA = "session.response.choices[].items[].message.content[].text.value.d
 const IMAGE_ADDED = "session.response.choices[].items[].image_generator_call.images[].added";
 const body = JSON.stringify({ input: [{ type: "message", message: { role: "user", content: [{ type: "text", text: question }] } }] });
 const started = Date.now();
-const out = await runBundle("SiriLLM.request.js", { $request: { url: "https://prod-yabuli.qianwen.com/v1/sessions/responses", method: "POST", headers: {}, body } });
+const first = await runBundle("SiriLLM.request.js", { $request: { url: "https://prod-yabuli.qianwen.com/v1/sessions/responses", method: "POST", headers: {}, body } });
+const out = first.response?.status === 303 ? await runBundle("SiriLLM.request.js", { $request: { url: first.response.headers.Location, method: "GET", headers: {} } }) : first;
 const seconds = ((Date.now() - started) / 1000).toFixed(1);
 
 if (!out.response) {

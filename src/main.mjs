@@ -8,6 +8,7 @@ import { callModel, imageRejected, toolsRejected } from "./llm.mjs";
 import { complete, log, setLogLevel } from "./log.mjs";
 import { notify } from "./notify.mjs";
 import { APP, FIX_HINT, PARAMS } from "./platform.mjs";
+import { replyIdOf, stashReply, takeReply } from "./reply.mjs";
 import { recallConversation, rememberConversation } from "./session.mjs";
 import { loadArgs } from "./settings.mjs";
 import { IMAGE_GONE, SIRI_VISION_MODEL_ID, buildComposeBody, buildSiriBody, buildSiriImageBody, deriveSummary, describeShape, detectRequest, newSessionId, parseSiriRequest, sessionIdOf, stripImages, userText } from "./siri.mjs";
@@ -210,7 +211,17 @@ export async function run() {
 	try {
 		const args = loadArgs();
 		setLogLevel(args.LogLevel);
-		const request = readRequest(globalThis.$request?.body, globalThis.$request?.headers);
+		const incoming = globalThis.$request ?? {};
+		if (incoming.method === "GET" && replyIdOf(incoming.url) !== null) {
+			const stored = takeReply(incoming.url);
+			if (stored) {
+				log.info(`交付暂存 SSE · ${stored.response.body.length} 字节`);
+				return finish(stored);
+			}
+			log.warn("暂存 SSE 已失效或不存在");
+			return finish({ response: { status: 404, headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" }, body: "Not Found" } });
+		}
+		const request = readRequest(incoming.body, incoming.headers);
 		if (!request) {
 			log.warn("请求体不是预期的 Siri 格式，已原样放行");
 			notifyPassThrough("请求格式看不懂，已交给千问", lines("这条请求不是预期的 Siri 对话，没有用你的模型。", "把日志等级调到 DEBUG 再问一次，日志里会有请求的结构。"));
@@ -239,8 +250,8 @@ export async function run() {
 
 		const continueUrl = cfg.site || FALLBACK_SITE;
 		const body = buildBody({ mode, feature, contentKey, outcome, messages, continueUrl, session });
-		log.info(`返回 SSE ${body.length} 字节 · LogLevel=${args.LogLevel || "(空)"}`);
-		finish({ response: { status: 200, headers: SSE_HEADERS, body } });
+		log.info(`暂存 SSE ${body.length} 字节 · 303 -> GET · LogLevel=${args.LogLevel || "(空)"}`);
+		finish(stashReply(incoming.url, { status: 200, headers: SSE_HEADERS, body }));
 	} catch (error) {
 		log.error(reasonOf(error));
 		// 已经交出响应之后才出的错，请求并没有放行，不用通知

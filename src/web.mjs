@@ -1,6 +1,7 @@
 import { ENTRY_PATH, OAUTH_HOST, PANEL_PATH } from "./constants.mjs";
 import { complete, log, setLogLevel } from "./log.mjs";
 import { headerOf } from "./headers.mjs";
+import { replyIdOf, stashReply, takeReply } from "./reply.mjs";
 import { loadArgs } from "./settings.mjs";
 import { ApiError, handleApi } from "./web-api.mjs";
 import { checkToken, issueToken, randomToken } from "./web-auth.mjs";
@@ -11,6 +12,11 @@ const TOKEN_HEADER = "x-siri-token";
 const EXPIRED = ["回到 iOS 设置，点千问的「反馈与申诉」。", "会重新打开设置面板。"];
 
 const reasonOf = error => error?.message ?? String(error);
+/** 浏览器会标明请求从哪里发起；不是面板自己发的（比如别的网页），一律拒绝 */
+const isCrossSite = request => {
+	const site = headerOf(request.headers, "sec-fetch-site");
+	return Boolean(site && site !== "same-origin");
+};
 
 /**
  * 看请求落在哪个地址上。
@@ -62,16 +68,20 @@ function panel(token) {
  */
 async function api(request, action) {
 	if (request.method !== "POST") return json(405, { ok: false, error: "只支持 POST。" });
-	// 浏览器会标明请求从哪里发起；不是面板自己发的（比如别的网页），一律拒绝
-	const site = headerOf(request.headers, "sec-fetch-site");
-	if (site && site !== "same-origin") return json(403, { ok: false, error: "不允许从别的网页调用。" });
+	if (isCrossSite(request)) return json(403, { ok: false, error: "不允许从别的网页调用。" });
 	if (!checkToken(headerOf(request.headers, TOKEN_HEADER))) return json(401, { ok: false, error: "链接已过期，请回到设置里重新打开。" });
+	let out;
 	try {
-		return json(200, await handleApi(action, request.body));
+		out = json(200, await handleApi(action, request.body));
 	} catch (error) {
-		if (error instanceof ApiError) return json(error.status, { ok: false, error: error.message });
-		throw error;
+		if (error instanceof ApiError) out = json(error.status, { ok: false, error: error.message });
+		else {
+			log.error(reasonOf(error));
+			out = json(500, { ok: false, error: `面板出错了：${reasonOf(error)}` });
+		}
 	}
+	log.info(`设置面板 API ${action} -> HTTP ${out.response.status} · ${out.response.body.length} 字节 · 请求体 ${String(request.body ?? "").length} 字节 · 303 -> GET`);
+	return stashReply(request.url, out.response);
 }
 
 /**
@@ -90,9 +100,16 @@ export async function run() {
 		if (target.kind === "entry") return complete(entry());
 		if (target.kind === "page") return complete(panel(target.token));
 		if (target.kind === "api") {
-			const out = await api(request, target.action);
-			log.info(`设置面板 API ${target.action} -> HTTP ${out.response?.status} · ${String(out.response?.body ?? "").length} 字节 · 请求体 ${String(request.body ?? "").length} 字节 · LogLevel=${args.LogLevel || "(空)"}`);
-			return complete(out);
+			if (request.method === "GET" && replyIdOf(request.url) !== null) {
+				if (isCrossSite(request)) return complete(json(403, { ok: false, error: "不允许从别的网页调用。" }));
+				const stored = takeReply(request.url);
+				if (stored) {
+					log.info(`设置面板 API ${target.action} 交付暂存响应 -> HTTP ${stored.response.status} · ${stored.response.body.length} 字节`);
+					return complete(stored);
+				}
+				return complete(json(410, { ok: false, error: "响应已失效，请重试。" }));
+			}
+			return complete(await api(request, target.action));
 		}
 		complete(respond(404, { "Content-Type": "text/plain; charset=utf-8" }, "Not Found"));
 	} catch (error) {

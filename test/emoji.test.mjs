@@ -14,7 +14,7 @@ import { buildView } from "../src/web-api.mjs";
 import { client } from "../src/web-client.mjs";
 import { renderNoticePage, renderPanelPage } from "../src/web-page.mjs";
 import { STYLE } from "../src/web-style.mjs";
-import { argString, composeBody, fakePng, joinDeltas, parseFrames, siriBody, startFakeProvider } from "./helpers.mjs";
+import { argString, composeBody, fakePng, followSeeOther, joinDeltas, parseFrames, siriBody, startFakeProvider } from "./helpers.mjs";
 
 /**
  * 「脚本输出要干净」的保证：模块文字、面板、Siri 里显示的回答、日志里都不能出现 emoji。
@@ -85,11 +85,19 @@ test("Siri 里显示的各种回答（成功、配置错误、请求失败、画
 	const logs = await captureLogs(async () => {
 		const base = { Provider: "relay", RelayURL: `${up.url}/v1`, RelayModel: "m", RelayKey: "k", LogLevel: "ALL" };
 		const answers = [];
-		const ask = async (text, args) => {
+		const runAndFollow = async fn => {
 			surge.done.length = 0;
+			await fn();
+			return followSeeOther(surge.done[0], async location => {
+				surge.done.length = 0;
+				globalThis.$request = { url: location, method: "GET", headers: {} };
+				await fn();
+				return surge.done[0];
+			});
+		};
+		const ask = async (text, args) => {
 			setInput({ body: siriBody([{ type: "text", text }]), argument: argString(args) });
-			await request();
-			const response = surge.done[0].response;
+			const { response } = await runAndFollow(request);
 			const frames = parseFrames(response.body);
 			answers.push(joinDeltas(frames).json.content);
 			return frames;
@@ -105,10 +113,8 @@ test("Siri 里显示的各种回答（成功、配置错误、请求失败、画
 
 		// 写作工具里的「撰写」：成功、没配好各一次
 		for (const args of [base, { Provider: "grok", LogLevel: "ALL" }]) {
-			surge.done.length = 0;
 			setInput({ body: composeBody([{ type: "text", text: "你好" }]), argument: argString(args) });
-			await request();
-			noEmoji(joinDeltas(parseFrames(surge.done[0].response.body)).raw, "创作回答");
+			noEmoji(joinDeltas(parseFrames((await runAndFollow(request)).response.body)).raw, "创作回答");
 		}
 
 		// 其余脚本：账号信息、本地图片（404）
@@ -127,8 +133,7 @@ test("Siri 里显示的各种回答（成功、配置错误、请求失败、画
 		setInput({ url: "https://oauth2-open.qianwen.com/siri-llm/?t=00000000000000000000000000000000", argument: deepseek });
 		await web();
 		setInput({ url: "https://oauth2-open.qianwen.com/siri-llm/api/state", argument: deepseek, body: "{}", headers: { "x-siri-token": new URL(link).searchParams.get("t"), "sec-fetch-site": "same-origin" } });
-		await web();
-		noEmoji(surge.done.at(-1).response.body, "面板接口的响应");
+		noEmoji((await runAndFollow(web)).response.body, "面板接口的响应");
 
 		// 放行时的通知：看不懂的请求、脚本出意外各一条
 		surge.notifications.length = 0;

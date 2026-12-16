@@ -4,7 +4,7 @@ import { setInput, surge } from "./surge-global.mjs";
 import { run as account } from "../src/account.mjs";
 import { run as request } from "../src/main.mjs";
 import { clearSettings, loadArgs, readSettings, saveSettings } from "../src/settings.mjs";
-import { argString, joinDeltas, parseFrames, reply, siriBody, startUpstream } from "./helpers.mjs";
+import { argString, followSeeOther, joinDeltas, parseFrames, reply, siriBody, startUpstream } from "./helpers.mjs";
 
 const KEY = "SiriLLMSettings";
 const saveRaw = value => surge.store.set(KEY, typeof value === "string" ? value : JSON.stringify(value));
@@ -62,6 +62,17 @@ test("clearSettings：清掉全部保存项，没有保存过时也不出错", (
 
 const messages = text => siriBody([{ type: "text", text }]);
 const contentOf = response => joinDeltas(parseFrames(response.body)).json.content;
+async function askOnce(text, argument) {
+	surge.done.length = 0;
+	setInput({ body: messages(text), argument });
+	await request();
+	return followSeeOther(surge.done[0], async location => {
+		surge.done.length = 0;
+		globalThis.$request = { url: location, method: "GET", headers: {} };
+		await request();
+		return surge.done[0];
+	});
+}
 
 test("请求脚本读的是合并后的配置：模块参数没配好，面板里保存的设置就能让它跑起来；模块参数里的其余项照常生效", async t => {
 	const up = await startUpstream((_, res) => reply(res, { choices: [{ message: { content: "来自面板设置的回答" } }] }));
@@ -69,16 +80,11 @@ test("请求脚本读的是合并后的配置：模块参数没配好，面板�
 	surge.reset();
 	// 模块参数：选了 Grok 却没填密钥；面板里改成了中转
 	const moduleArgs = argString({ Provider: "grok", Timeout: "30", SystemPrompt: "模块里的提示词" });
-	setInput({ body: messages("你好"), argument: moduleArgs });
-	await request();
-	assert.match(contentOf(surge.done[0].response), /还没配置好/);
+	assert.match(contentOf((await askOnce("你好", moduleArgs)).response), /还没配置好/);
 	assert.equal(up.requests.length, 0);
 
 	saveSettings({ set: { Provider: "relay", RelayURL: `${up.url}/v1`, RelayModel: "panel-model", RelayKey: "panel-key" } });
-	surge.done.length = 0;
-	setInput({ body: messages("你好"), argument: moduleArgs });
-	await request();
-	assert.equal(contentOf(surge.done[0].response), "来自面板设置的回答");
+	assert.equal(contentOf((await askOnce("你好", moduleArgs)).response), "来自面板设置的回答");
 	assert.equal(up.requests[0].body.model, "panel-model");
 	assert.equal(up.requests[0].headers.authorization, "Bearer panel-key");
 	assert.ok(up.requests[0].body.messages[0].content.startsWith("模块里的提示词"), "没在面板里改的项，仍然用模块参数");

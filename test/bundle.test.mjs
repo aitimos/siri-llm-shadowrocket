@@ -9,7 +9,7 @@ import { bytesToBase64 } from "../src/bytes.mjs";
 import { IMAGE_HOST, IMAGE_PATH } from "../src/constants.mjs";
 import { runPage } from "./fake-dom.mjs";
 import { createGlassEnv } from "./glass-env.mjs";
-import { argString, composeBody, fakePng, joinDeltas, parseFrames, reply, siriBody, startFakeProvider, startUpstream } from "./helpers.mjs";
+import { argString, composeBody, fakePng, followSeeOther, joinDeltas, parseFrames, reply, siriBody, startFakeProvider, startUpstream } from "./helpers.mjs";
 import { openPanel } from "./panel-harness.mjs";
 import { createSurge } from "./surge-env.mjs";
 
@@ -21,20 +21,20 @@ const { outputFiles } = await build({ ...bundleOptions, write: false, logLevel: 
 const code = Object.fromEntries(outputFiles.map(file => [basename(file.path), file.text]));
 
 /** 在沙盒里跑一个打包文件，返回 $done 收到的参数；logs 收集脚本打出的全部日志；body 是对象时转成 JSON，是文字时原样使用 */
-function runBundle(file, { surge, logs = [], argument, body, url = "https://prod-yabuli.qianwen.com/v1/sessions/responses", headers = {}, trigger, method = "POST" }) {
-	surge.done.length = 0;
-	const sandbox = {
-		...surge.globals,
-		console: { log: (...args) => logs.push(args.join(" ")) },
-		setTimeout,
-		clearTimeout,
-		$argument: argument,
-		$trigger: trigger,
-		$request: { url, method, headers, body: body === undefined || typeof body === "string" ? body : JSON.stringify(body) },
+async function runBundle(file, { surge, logs = [], argument, body, url = "https://prod-yabuli.qianwen.com/v1/sessions/responses", headers = {}, trigger, method = "POST" }) {
+	const once = req => {
+		surge.done.length = 0;
+		const sandbox = { ...surge.globals, console: { log: (...args) => logs.push(args.join(" ")) }, setTimeout, clearTimeout, $argument: argument, $trigger: trigger, $request: req };
+		vm.createContext(sandbox);
+		vm.runInContext(code[file], sandbox, { filename: file });
+		return surge.waitDone();
 	};
-	vm.createContext(sandbox);
-	vm.runInContext(code[file], sandbox, { filename: file });
-	return surge.waitDone();
+	const first = await once({ url, method, headers, body: body === undefined || typeof body === "string" ? body : JSON.stringify(body) });
+	return followSeeOther(first, location => {
+		assert.equal(surge.done.length, 1);
+		const site = Object.entries(headers).find(([k]) => k.toLowerCase() === "sec-fetch-site")?.[1];
+		return once({ url: location, method: "GET", headers: site ? { "sec-fetch-site": site } : {} });
+	});
 }
 
 const { version } = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));

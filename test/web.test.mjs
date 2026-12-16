@@ -18,13 +18,20 @@ let entryLocation = "";
  * @param {{method?:string,headers?:object,body?:string,argument?:string}} [options] 请求方法、请求头、请求体、模块参数
  * @returns {Promise<{status:number,headers:Record<string,string>,body:string}>} 响应
  */
-async function call(path, { method = "GET", headers = {}, body, argument = "" } = {}) {
+async function call(path, { method = "GET", headers = {}, body, argument = "", follow = true } = {}) {
 	surge.done.length = 0;
 	globalThis.$request = { url: `${ORIGIN}${path}`, method, headers, body };
 	globalThis.$argument = argument;
 	await run();
 	assert.equal(surge.done.length, 1, "每次只调用一次 $done");
 	const { response } = surge.done[0];
+	if (response.status === 303 && follow) {
+		const next = new URL(response.headers.Location);
+		assert.equal(next.origin, ORIGIN);
+		assert.equal(response.headers["Cache-Control"], "no-store");
+		const nextHeaders = Object.fromEntries(Object.entries(headers).filter(([k]) => !/^content-(type|length)$/i.test(k)));
+		return call(`${next.pathname}${next.search}`, { method: "GET", headers: nextHeaders, argument, follow: false });
+	}
 	if (response.headers?.Location) entryLocation = response.headers.Location;
 	return response;
 }
@@ -276,6 +283,34 @@ test("出错时也一定有响应：入口里存储失败 → 500 提示页；�
 	} finally {
 		globalThis.$persistentStore.write = write;
 	}
+});
+
+test("接口：POST 返回 303 -> GET 单次交付；未带 _r 的 GET 仍 405；跨站、失效、错路径和未鉴权不污染暂存", async () => {
+	surge.reset();
+	await call(ENTRY_PATH);
+	const token = tokenOf();
+	const redirect = await call(`${PANEL_PATH}api/state`, { method: "POST", headers: { "x-siri-token": token, "sec-fetch-site": "same-origin" }, body: "{}", follow: false });
+	assert.equal(redirect.status, 303);
+	assert.equal(redirect.body, "");
+	const next = new URL(redirect.headers.Location);
+	assert.equal(next.pathname, `${PANEL_PATH}api/state`);
+	assert.match(next.searchParams.get("_r"), /^[0-9a-f]{32}$/);
+
+	// 跨站 GET 不允许，且不消耗合法用户的暂存响应
+	assert.equal((await call(`${next.pathname}${next.search}`, { headers: { "sec-fetch-site": "cross-site" } })).status, 403);
+	// 路径不匹配返回 410，且不消耗原路径的暂存响应
+	assert.equal((await call(`${PANEL_PATH}api/save${next.search}`)).status, 410);
+	// 浏览器重定向即使不带 X-Siri-Token 也能凭一次性 _r 取走，第二次取返回 410
+	const fetched = await call(`${next.pathname}${next.search}`, { headers: { "sec-fetch-site": "same-origin" } });
+	assert.equal(fetched.status, 200);
+	assert.equal(JSON.parse(fetched.body).ok, true);
+	assert.equal((await call(`${next.pathname}${next.search}`)).status, 410);
+	assert.equal((await call(`${PANEL_PATH}api/state?_r=bad`)).status, 410);
+	assert.equal(surge.store.has("SiriLLMReplies"), false);
+	// 未鉴权 / 跨站 POST 不写入暂存键
+	assert.equal((await call(`${PANEL_PATH}api/state`, { method: "POST", headers: {}, body: "{}", follow: false })).status, 401);
+	assert.equal((await call(`${PANEL_PATH}api/state`, { method: "POST", headers: { "x-siri-token": token, "sec-fetch-site": "cross-site" }, body: "{}", follow: false })).status, 403);
+	assert.equal(surge.store.has("SiriLLMReplies"), false);
 });
 
 test("没有 $request 时（手动在脚本编辑器里试跑）也不会抛出", async () => {

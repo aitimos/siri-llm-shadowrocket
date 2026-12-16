@@ -10,7 +10,7 @@ import { run } from "../src/main.mjs";
 import { run as serveImage } from "../src/serve-image.mjs";
 import { IMAGE_GONE, IMAGE_NOTICE, SIRI_VISION_MODEL_ID } from "../src/siri.mjs";
 import { DEFAULT_VISION_PROMPT, noVisionText } from "../src/vision.mjs";
-import { AGENTS, argString, composeBody, fakeJpeg, fakePng, joinDeltas, parseFrames, reply, siriBody, startFakeProvider, startUpstream, visionBody } from "./helpers.mjs";
+import { AGENTS, argString, composeBody, fakeJpeg, fakePng, followSeeOther, joinDeltas, parseFrames, reply, siriBody, startFakeProvider, startUpstream, visionBody } from "./helpers.mjs";
 
 const IMG = { type: "image_url", image_url: { url: "data:image/jpeg;base64,QUJDRA==" } };
 const ask = (text = "嘿Siri你好") => siriBody([{ type: "text", text }]);
@@ -25,7 +25,17 @@ async function trigger({ args, headers, url, ...rest }) {
 	await run();
 	assert.equal(surge.done.length, 1, "$done 必须恰好调用一次");
 	assert.deepEqual(surge.blocked, [], "测试不能访问外网");
-	const out = surge.done[0];
+	const first = surge.done[0];
+	const out = await followSeeOther(first, async location => {
+		assert.equal(first.response.headers["Cache-Control"], "no-store");
+		assert.equal(first.response.body, "");
+		surge.done.length = 0;
+		globalThis.$request = { url: location, method: "GET", headers: {} };
+		globalThis.$argument = argString(args);
+		await run();
+		assert.equal(surge.done.length, 1, "$done 必须恰好调用一次");
+		return surge.done[0];
+	});
 	if (!out.response) return { out };
 	assert.equal(out.response.status, 200);
 	assert.match(out.response.headers["Content-Type"], /text\/event-stream/);
