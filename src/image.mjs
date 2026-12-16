@@ -1,5 +1,5 @@
 import { secondsLeft } from "./budget.mjs";
-import { base64ToBytes, bytesToBase64, describeImage, randomHex } from "./bytes.mjs";
+import { base64ByteLength, base64ToBytes, bytesToBase64, describeImage, normalizeBase64, randomHex } from "./bytes.mjs";
 import { IMAGE_HOST, IMAGE_PATH, USER_AGENT } from "./constants.mjs";
 import { headerOf } from "./headers.mjs";
 import { UpstreamError, endpoint, errorMessage, failureText, fetchWithRetry, mergeHeaders, notJsonError } from "./llm.mjs";
@@ -123,11 +123,11 @@ async function downloadImage(url, { timeout, policy }) {
 }
 
 /**
- * 调用画图接口，拿到图片字节。
+ * 调用画图接口，返回规范化的标准 base64（上游直接返回 base64 时零拷贝保留，避免在 50MB 沙盒里全量解码再重编码）。
  * @param {object} image resolveConfig 里的 image 配置（ok 为 true 的那种）
  * @param {string} prompt 画图用的描述
  * @param {{timeout:number,policy?:string}} options 生成加下载一共能用多少秒，和请求用的策略
- * @returns {Promise<Uint8Array>} 图片字节
+ * @returns {Promise<string>} 非空标准 base64 图片内容
  * @throws {UpstreamError} 请求失败、返回里没有图片时
  */
 export async function generateImage(image, prompt, { timeout, policy }) {
@@ -140,36 +140,47 @@ export async function generateImage(image, prompt, { timeout, policy }) {
 		throw new UpstreamError(`连不上画图服务：${failureText(error)}`);
 	}
 	const result = parseImageResponse(response.status, typeof response.body === "string" ? response.body : "", headerOf(response.headers, "content-type"));
+	// 尽早释放整包原始 JSON 引用，便于脚本引擎回收
+	response = null;
+	if (result.b64) {
+		const b64 = normalizeBase64(result.b64);
+		if (!b64) throw new UpstreamError("上游返回的图片是空的。");
+		return b64;
+	}
 	// 下载只能用生成剩下的时间，两段加起来不能超过总时限
 	const left = Math.max(1, secondsLeft(started, timeout));
-	const bytes = result.b64 ? base64ToBytes(result.b64) : await downloadImage(result.url, { timeout: left, policy });
+	const bytes = await downloadImage(result.url, { timeout: left, policy });
 	if (bytes.length === 0) throw new UpstreamError("上游返回的图片是空的。");
-	return bytes;
+	return bytesToBase64(bytes);
 }
 
+/** 识别图片头所需解码的 base64 前缀长度（PNG 24B / WebP 30B / JPEG 最多 48KB 以跳过 EXIF） */
+const headerChars = b64 => (b64.startsWith("iVBORw") ? 32 : b64.startsWith("/9j/") ? 65536 : 40);
+
 /**
- * 检查图片能不能真正用上：大小要放得进 Surge 的本地存储，格式要是 Siri 认的三种。
- * @param {Uint8Array} bytes 图片字节
- * @returns {{mime:string,ext:string,width:number,height:number,known:boolean}} 图片格式和尺寸
+ * 检查图片能不能真正用上：按 base64 长度算大小，只解码文件头识别格式和尺寸（不解码整张图）。
+ * @param {string} b64 标准 base64 图片内容
+ * @returns {{mime:string,ext:string,width:number,height:number,size:number,known:boolean}} 图片格式、尺寸和字节数
  * @throws {UpstreamError} 图片太大或格式不支持时
  */
-export function inspectImage(bytes) {
-	if (bytes.length > MAX_IMAGE_BYTES) throw new UpstreamError(`图片太大（${megabytes(bytes.length)} MB），超过了本地能存的 ${megabytes(MAX_IMAGE_BYTES)} MB。请换更小的尺寸，或让绘图服务返回 JPEG。`);
-	const info = describeImage(bytes);
+export function inspectImage(b64) {
+	const size = base64ByteLength(b64);
+	if (size > MAX_IMAGE_BYTES) throw new UpstreamError(`图片太大（${megabytes(size)} MB），超过了本地能存的 ${megabytes(MAX_IMAGE_BYTES)} MB。请换更小的尺寸，或让绘图服务返回 JPEG。`);
+	const info = describeImage(base64ToBytes(b64.slice(0, headerChars(b64))));
 	if (!info.known) throw new UpstreamError("上游返回的图片格式不支持（只支持 PNG、JPEG、WebP）。");
-	return info;
+	return { ...info, size };
 }
 
 /**
- * 把图片存进 Surge 本地存储，并给出让 Siri 来取的地址。
+ * 把图片存进本地存储，并给出让 Siri 来取的地址。
  * 这个地址在千问图片所在的主机名下，会被模块里的图片脚本拦下并直接返回存好的图片，不会真的访问外网。
- * @param {Uint8Array} bytes 图片字节
+ * @param {string} b64 标准 base64 图片内容
  * @returns {{url:string,width:number,height:number}} 本地图片地址和图片尺寸
  * @throws {UpstreamError} 图片太大或格式不支持时
  */
-export function publishImage(bytes) {
-	const info = inspectImage(bytes);
+export function publishImage(b64) {
+	const info = inspectImage(b64);
 	const id = randomHex(32);
-	saveImage({ id, mime: info.mime, b64: bytesToBase64(bytes) });
+	saveImage({ id, mime: info.mime, b64 });
 	return { url: `https://${IMAGE_HOST}${IMAGE_PATH}${id}.${info.ext}`, width: info.width, height: info.height };
 }

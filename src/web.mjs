@@ -72,7 +72,9 @@ async function api(request, action) {
 	if (!checkToken(headerOf(request.headers, TOKEN_HEADER))) return json(401, { ok: false, error: "链接已过期，请回到设置里重新打开。" });
 	let out;
 	try {
-		out = json(200, await handleApi(action, request.body));
+		const data = await handleApi(action, request.body);
+		if (data?.ok === false && data.error) log.warn(`设置面板 API ${action} 失败：${String(data.error).slice(0, 120)}`);
+		out = json(200, data);
 	} catch (error) {
 		if (error instanceof ApiError) out = json(error.status, { ok: false, error: error.message });
 		else {

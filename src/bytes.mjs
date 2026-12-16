@@ -3,6 +3,9 @@
  */
 
 const ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+const CODES = Uint8Array.from(ALPHABET, char => char.charCodeAt(0));
+const EQ = 61;
+const CLEAN_B64 = /^[A-Za-z0-9+/]*={0,2}$/;
 /** 字符 → 6 位数值；同时接受 URL 安全写法的 - 和 _。不是 base64 的字符（空白、换行、= 补位）是 255 */
 const LOOKUP = (() => {
 	const table = new Uint8Array(128).fill(255);
@@ -23,19 +26,48 @@ const sextet = code => (code < 128 ? LOOKUP[code] : 255);
 export function bytesToBase64(bytes) {
 	const parts = [];
 	const total = bytes.length;
-	// 每 3000 字节攒一段再拼接，避免一个字符一个字符地拼超长字符串
+	// 复用固定字节块并用 fromCharCode 一次成串，避免循环字符串拼接在 50MB 沙盒里堆积大量临时 rope 节点
+	const chunk = new Uint8Array(4000);
 	for (let start = 0; start < total; start += 3000) {
-		let piece = "";
+		let out = 0;
 		const end = Math.min(start + 3000, total);
 		for (let i = start; i < end; i += 3) {
 			const a = bytes[i];
 			const b = i + 1 < total ? bytes[i + 1] : 0;
 			const c = i + 2 < total ? bytes[i + 2] : 0;
-			piece += ALPHABET[a >> 2] + ALPHABET[((a & 3) << 4) | (b >> 4)] + (i + 1 < total ? ALPHABET[((b & 15) << 2) | (c >> 6)] : "=") + (i + 2 < total ? ALPHABET[c & 63] : "=");
+			chunk[out++] = CODES[a >> 2];
+			chunk[out++] = CODES[((a & 3) << 4) | (b >> 4)];
+			chunk[out++] = i + 1 < total ? CODES[((b & 15) << 2) | (c >> 6)] : EQ;
+			chunk[out++] = i + 2 < total ? CODES[c & 63] : EQ;
 		}
-		parts.push(piece);
+		parts.push(String.fromCharCode.apply(null, out === chunk.length ? chunk : chunk.subarray(0, out)));
 	}
 	return parts.join("");
+}
+
+/**
+ * 规范化 base64 为标准补位写法；已是干净的标准 base64 时原样返回（零拷贝）。
+ * 行为与 base64ToBytes 一致：接受 URL 安全写法，忽略空白/非 base64 字符与多余补位，丢弃末尾孤立单字符。
+ * @param {string} text 原始 base64 文本
+ * @returns {string} 标准 base64 文本
+ */
+export function normalizeBase64(text) {
+	const raw = String(text ?? "");
+	if (raw.length % 4 === 0 && CLEAN_B64.test(raw)) return raw;
+	const stripped = raw.replaceAll("-", "+").replaceAll("_", "/").replace(/[^A-Za-z0-9+/]/g, "");
+	const usable = stripped.length % 4 === 1 ? stripped.slice(0, -1) : stripped;
+	return usable + "=".repeat((4 - (usable.length % 4)) % 4);
+}
+
+/**
+ * 计算标准补位 base64 对应的原始字节数（不解码、不分配内存）。
+ * @param {string} b64 经 normalizeBase64 规范化的 base64
+ * @returns {number} 字节数
+ */
+export function base64ByteLength(b64) {
+	if (!b64) return 0;
+	const pad = b64.endsWith("==") ? 2 : b64.endsWith("=") ? 1 : 0;
+	return Math.max(0, Math.floor((b64.length * 3) / 4) - pad);
 }
 
 /**

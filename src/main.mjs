@@ -99,8 +99,8 @@ async function drawImage(cfg, messages, call, replyText, left) {
 	if (!prompt) return fail("模型没有给出画图的描述。");
 	if (left() < MIN_SECONDS) return fail(`等待时间不够了，请在${PARAMS}里把 Timeout 调大一些。`);
 	try {
-		const bytes = await generateImage(cfg.image, prompt, { timeout: left(), policy: cfg.policy });
-		return { ok: true, kind: "image", text: caption, image: { ...publishImage(bytes), prompt } };
+		const b64 = await generateImage(cfg.image, prompt, { timeout: left(), policy: cfg.policy });
+		return { ok: true, kind: "image", text: caption, image: { ...publishImage(b64), prompt } };
 	} catch (error) {
 		return fail(reasonOf(error));
 	}

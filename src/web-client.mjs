@@ -109,7 +109,10 @@ export function client(boot) {
 				headers: { "Content-Type": "application/json", "X-Siri-Token": boot.token },
 				body: JSON.stringify(body || {}),
 			});
-			const data = await response.json().catch(() => ({ ok: false, error: "返回的内容看不懂。（HTTP " + response.status + "）" }));
+			const data = await response.json().catch(() => ({
+				ok: false,
+				error: response.status === 404 ? "请求未经过 " + tool + " 拦截（HTTP 404），请确认 " + tool + " 已连接且模块和 MITM 已开启。" : "返回的内容看不懂。（HTTP " + response.status + "）",
+			}));
 			if (response.status === 401) {
 				expire();
 				return { ok: false, error: data?.error || "链接已过期。" };

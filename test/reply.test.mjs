@@ -55,12 +55,26 @@ test("stashReply：淘汰过期与超量旧项，损坏或空串存储视为无�
 	assert.equal(takeReply(locs[1], 20_100), null);
 	assert.equal(takeReply(locs[5], 20_100).response.body, "v5");
 
-	// 大正文淘汰旧项以控制总体积
+	// 大正文淘汰旧项且不再读旧暂存；后续小响应也会立即清掉残留大图
 	surge.reset();
-	const first = stashReply(URL_A, { status: 200, headers: {}, body: "a".repeat(2_000_000) }, 30_000).response.headers.Location;
-	const second = stashReply(URL_A, { status: 200, headers: {}, body: "b".repeat(2_000_000) }, 30_010).response.headers.Location;
+	const first = stashReply(URL_A, { status: 200, headers: {}, body: "a".repeat(300_000) }, 30_000).response.headers.Location;
+	const read = globalThis.$persistentStore.read;
+	let reads = 0;
+	globalThis.$persistentStore.read = key => {
+		reads++;
+		return read(key);
+	};
+	let second;
+	try {
+		second = stashReply(URL_A, { status: 200, headers: {}, body: "b".repeat(300_000) }, 30_010).response.headers.Location;
+	} finally {
+		globalThis.$persistentStore.read = read;
+	}
+	assert.equal(reads, 0, "新响应已达上限时直接覆盖，不再额外读取解析旧大图");
+	const small = stashReply(URL_A, { status: 200, headers: {}, body: "ok" }, 30_015).response.headers.Location;
 	assert.equal(takeReply(first, 30_020), null);
-	assert.equal(takeReply(second, 30_020).response.body.length, 2_000_000);
+	assert.equal(takeReply(second, 30_020), null);
+	assert.equal(takeReply(small, 30_020).response.body, "ok");
 
 	// 写入返回 false 时抛错
 	const write = globalThis.$persistentStore.write;

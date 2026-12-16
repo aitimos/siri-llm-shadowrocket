@@ -17,8 +17,8 @@ const HEX_32 = /^[0-9a-f]{32}$/;
 export const REPLY_TTL = 60_000;
 /** 最多同时保留几条未取走的响应（防止异常中断堆积） */
 const MAX_REPLIES = 4;
-/** 保留旧响应时的累计正文字数上限（为 4MB 存储上限留余量；新响应本身仍尽量写入） */
-const MAX_TOTAL_CHARS = 3_000_000;
+/** 保留旧响应时的累计正文字数上限（小响应可并发保留，大图响应单条独享避免叠加撑爆 50MB 沙盒） */
+const MAX_TOTAL_CHARS = 256_000;
 
 const parseUrl = url => {
 	const match = URL_PARTS.exec(String(url ?? ""));
@@ -82,7 +82,7 @@ export function stashReply(url, response, now = Date.now()) {
 	const body = String(response.body ?? "");
 	const next = {};
 	let used = body.length;
-	const existing = Object.entries(readMap(now)).sort((a, b) => b[1].t - a[1].t);
+	const existing = used < MAX_TOTAL_CHARS ? Object.entries(readMap(now)).sort((a, b) => b[1].t - a[1].t) : [];
 	for (const [id, entry] of existing) {
 		if (Object.keys(next).length >= MAX_REPLIES - 1) break;
 		if (used + entry.body.length > MAX_TOTAL_CHARS) continue;

@@ -1,6 +1,8 @@
+import { USER_AGENT } from "./constants.mjs";
 import { fetch } from "./deps.mjs";
 import { headerOf } from "./headers.mjs";
-import { UpstreamError, apiRoot, errorMessage, failureText, notJsonError, requestHeaders } from "./llm.mjs";
+import { UpstreamError, apiRoot, errorMessage, failureText, mergeHeaders, notJsonError, requestHeaders } from "./llm.mjs";
+import { GEMINI_ROOT, isGeminiURL } from "./urls.mjs";
 
 /** 最多返回多少个模型名（个别中转会列出上千个） */
 const MAX_MODELS = 500;
@@ -16,12 +18,20 @@ const NOT_CHAT = /embed|rerank|tts|transcribe|whisper|moderation|dall-e|gpt-imag
 export const isChatModel = id => !NOT_CHAT.test(id);
 
 /**
- * 构造「列出模型」的请求：OpenAI 兼容（含 Responses）的是 GET {前缀}/models，Claude 是 GET {前缀}/models?limit=1000。
+ * 构造「列出模型」的请求：
+ * - Google Gemini 官方走原生 GET {GEMINI_ROOT}/models?pageSize=1000（x-goog-api-key，与 image.mjs 一致）；
+ * - Claude 走 GET {前缀}/models?limit=1000；其余 OpenAI 兼容（含 Responses）走 GET {前缀}/models。
  * 自定义服务商里设的 User-Agent 和额外请求头也会带上（有的中转没有它们连模型列表都不给看）。
  * @param {{format:string,provider:string,baseURL:string,key:string,userAgent?:string,headers?:object}} source 对话配置（resolveConfig 的成功结果），或画图的配置加上 format: "openai"
  * @returns {{url:string,headers:Record<string,string>}} 请求
  */
 export function buildModelsRequest(source) {
+	if (isGeminiURL(source.baseURL)) {
+		return {
+			url: `${GEMINI_ROOT}/models?pageSize=1000`,
+			headers: mergeHeaders({ Accept: "application/json", "User-Agent": source.userAgent || USER_AGENT, ...(source.key && { "x-goog-api-key": source.key }) }, source.headers),
+		};
+	}
 	const root = apiRoot(source.baseURL);
 	return {
 		url: source.format === "anthropic" ? `${root}/models?limit=1000` : `${root}/models`,

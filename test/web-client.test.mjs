@@ -950,6 +950,15 @@ test("一打开就过期，或者连不上 Surge：页面显示原因，不会�
 		return document.containers.app;
 	})();
 	assert.match(broken.textContent, /返回的内容看不懂/);
+
+	const bypassed = await (async () => {
+		const document = createDocument();
+		const fetch = async () => ({ status: 404, json: async () => Promise.reject(new Error("empty")) });
+		runClient(client, { token: "abc123", document, fetch });
+		await sleep(5);
+		return document.containers.app;
+	})();
+	assert.match(bypassed.textContent, /未经过 Shadowrocket 拦截（HTTP 404）/);
 });
 
 test("等数据回来之前先显示「正在载入」，不是一片空白", async () => {

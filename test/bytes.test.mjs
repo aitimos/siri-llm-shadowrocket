@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { base64ToBytes, bytesToBase64, describeImage, randomHex } from "../src/bytes.mjs";
+import { base64ByteLength, base64ToBytes, bytesToBase64, describeImage, normalizeBase64, randomHex } from "../src/bytes.mjs";
 import { fakeJpeg, fakePng, fakeWebp } from "./helpers.mjs";
 
 test("base64：各种长度（含补位、跨 3000 字节分段）的编码与 Node 的 Buffer 一致，且能还原", () => {
@@ -18,6 +18,14 @@ test("base64ToBytes：容忍换行、缺少补位、URL 安全写法", () => {
 	assert.deepEqual([...base64ToBytes(`${standard.slice(0, 4)}\r\n${standard.slice(4)}`)], [...bytes]);
 	assert.deepEqual([...base64ToBytes(standard.replace(/=+$/, ""))], [...bytes]);
 	assert.deepEqual([...base64ToBytes(Buffer.from(bytes).toString("base64url"))], [...bytes]);
+	assert.equal(normalizeBase64(standard), standard);
+	assert.equal(normalizeBase64(`${standard.slice(0, 4)}\r\n${standard.slice(4)}`), standard);
+	assert.equal(normalizeBase64(standard.replace(/=+$/, "")), standard);
+	assert.equal(normalizeBase64(Buffer.from(bytes).toString("base64url")), standard);
+	assert.equal(normalizeBase64("  =\nA "), "");
+	assert.equal(base64ByteLength(standard), bytes.length);
+	assert.equal(base64ByteLength(""), 0);
+	for (const len of [0, 1, 2, 3, 4]) assert.equal(base64ByteLength(Buffer.alloc(len).toString("base64")), len);
 });
 
 test("base64ToBytes：夹着空白、换行、多余的补位和非 ASCII 字符也能还原；结果的缓冲区不多不少", () => {

@@ -1,7 +1,6 @@
 import { describeAccount } from "./account.mjs";
 import { ARGUMENTS } from "./arguments.mjs";
 import { cachedBalance, getBalance, supportsBalance } from "./balance.mjs";
-import { bytesToBase64 } from "./bytes.mjs";
 import { DEFAULT_COMPOSE_PROMPT } from "./compose.mjs";
 import { TIMEOUT, defaultSystemPrompt, maskKey, resolveConfig, resolveImageConfig } from "./config.mjs";
 import { USER_AGENT } from "./constants.mjs";
@@ -270,10 +269,10 @@ async function draw({ values, prompt }) {
 	const started = Date.now();
 	const base = { label: image.label, model: image.model };
 	try {
-		const bytes = await generateImage(image, text, { timeout: WAIT.draw, ...(args.Policy && { policy: args.Policy }) });
+		const b64 = await generateImage(image, text, { timeout: WAIT.draw, ...(args.Policy && { policy: args.Policy }) });
 		// 和 Siri 里画图走同样的检查，面板上能看到的才是真正能用的
-		const info = inspectImage(bytes);
-		return { ok: true, ...base, ms: Date.now() - started, mime: info.mime, width: info.width, height: info.height, size: bytes.length, b64: bytesToBase64(bytes) };
+		const info = inspectImage(b64);
+		return { ok: true, ...base, ms: Date.now() - started, mime: info.mime, width: info.width, height: info.height, size: info.size, b64 };
 	} catch (error) {
 		return { ok: false, ...base, ms: Date.now() - started, error: failureText(error) };
 	}

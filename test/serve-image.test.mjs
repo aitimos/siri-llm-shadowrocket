@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { setInput, surge } from "./surge-global.mjs";
+import { bytesToBase64 } from "../src/bytes.mjs";
 import { IMAGE_HOST, IMAGE_PATH } from "../src/constants.mjs";
 import { publishImage } from "../src/image.mjs";
 import { run } from "../src/serve-image.mjs";
@@ -18,7 +19,7 @@ async function fetchImage(url) {
 test("取回之前存好的图片：状态 200、格式正确、内容一字节不差、带缓存头", async () => {
 	surge.reset();
 	for (const bytes of [fakePng(800, 600, 2000), fakeJpeg(300, 200)]) {
-		const { url } = publishImage(bytes);
+		const { url } = publishImage(bytesToBase64(bytes));
 		const response = await fetchImage(url);
 		assert.equal(response.status, 200);
 		assert.equal(response.headers["Content-Type"], bytes[0] === 0x89 ? "image/png" : "image/jpeg");
@@ -32,7 +33,7 @@ test("取回之前存好的图片：状态 200、格式正确、内容一字节�
 test("地址后面带查询参数也能取到", async () => {
 	surge.reset();
 	const bytes = fakePng(10, 10);
-	const { url } = publishImage(bytes);
+	const { url } = publishImage(bytesToBase64(bytes));
 	assert.deepEqual([...(await fetchImage(`${url}?Expires=1&Signature=abc`)).body], [...bytes]);
 });
 
@@ -59,7 +60,7 @@ test("分块存的大图：取回来一字节不差；缺了一块就是 404", a
 	surge.reset();
 	const bytes = fakePng(4000, 3000, 7_000_000);
 	for (let i = 33; i < bytes.length; i++) bytes[i] = (i * 31 + 7) & 255;
-	const { url } = publishImage(bytes);
+	const { url } = publishImage(bytesToBase64(bytes));
 	const response = await fetchImage(url);
 	assert.equal(response.status, 200);
 	assert.ok(Buffer.from(response.body).equals(Buffer.from(bytes)));
@@ -69,7 +70,7 @@ test("分块存的大图：取回来一字节不差；缺了一块就是 404", a
 
 test("被淘汰的旧图片取不到，最新的还在", async () => {
 	surge.reset();
-	const urls = Array.from({ length: 6 }, (_, i) => publishImage(fakePng(100 + i, 50)).url);
+	const urls = Array.from({ length: 6 }, (_, i) => publishImage(bytesToBase64(fakePng(100 + i, 50))).url);
 	assert.equal((await fetchImage(urls[0])).status, 404);
 	assert.equal((await fetchImage(urls[5])).status, 200);
 });
